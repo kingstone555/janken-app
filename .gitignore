@@ -1,0 +1,12 @@
+venv/
+data.db
+cert.pem
+key.pem
+__pycache__/
+*.pyc
+.venv/
+node_modules/
+*.png
+.env
+/.vscode/
+/.DS_Store

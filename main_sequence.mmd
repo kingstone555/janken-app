@@ -1,0 +1,73 @@
+%%{init: {"themeVariables": {"fontSize": 22}}}%%
+sequenceDiagram
+  autonumber
+  participant User as ユーザ（ブラウザ）
+  participant UI as ブラウザ UI (HTML/JS)
+  participant JS as JS (fetch)
+  participant HTTP as HTTP Client / fetch
+  participant ASGI as uvicorn (ASGI)
+  participant App as FastAPI アプリ (ルータ)
+  participant Validator as PlayRequest (pydantic)
+  participant Judge as _judge_and_update()
+  participant Random as random.choice
+  participant Stats as stats (グローバル辞書)
+  participant Serializer as FastAPI JSON シリアライザ
+  participant DB as SQLite/SQLAlchemy
+  participant Renderer as ブラウザ描画
+  participant History as 履歴ページ (GET /history)
+
+  note over User,UI: ユーザが `/ui` を開き、プルダウンで手を選択
+
+  User->>UI: プルダウンで手を選択 (例: "rock")
+  UI->>JS: change イベント発生
+  JS->>HTTP: POST /play\nContent-Type: application/json\n{"user_hand":"rock"}
+  HTTP->>ASGI: TCP/HTTPS リクエスト (ASGI scope)
+  ASGI->>App: ASGI -> FastAPI ルート解決
+  App->>Validator: JSON を `PlayRequest` にパース・検証
+  Validator-->>App: PlayRequest(user_hand="rock")
+  App->>Judge: _judge_and_update("rock")
+    Judge->>Judge: hands = ["rock","paper","scissors"]
+    alt user_hand not in hands
+      Judge-->>App: {"error": "rock, paper, scissors のどれかを選んでね"}
+    else
+    Judge->>Random: random.choice(hands)
+    Random-->>Judge: "scissors"  (PCの手を返す)
+    Judge->>Judge: 勝敗判定ロジックの実行\n(比較: user_hand vs pc_hand)\nresult = "win"/"lose"/"draw"
+    Judge->>DB: INSERT Match / UPDATE Stats
+    DB-->>Judge: (コミット完了)
+    Judge->>Judge: ja_hand/ja_result を組み立て\nmessage = "あなたの手はグー...現在の戦績：X勝Y敗Z分け。"
+    Judge->>Serializer: 戻り値オブジェクトを作成\n{"your_hand", "pc_hand", "result", "current_stats", "message"}
+    Serializer-->>App: JSON レスポンス
+    App->>ASGI: ASGI レスポンス送出 (200 OK, application/json)
+    ASGI-->>HTTP: HTTP レスポンス
+    HTTP-->>JS: fetch レスポンス受信 (JSON)
+    JS->>Renderer: 絵文字＋日本語メッセージ、戦績を描画
+    end
+
+  %% 履歴ページのフロー
+  note over User,History: ユーザが履歴ページを開く
+  User->>HTTP: GET /history
+  HTTP->>ASGI: HTTP リクエスト
+  ASGI->>App: FastAPI ルート /history にルーティング
+  App->>DB: SELECT 最近の Match レコード (limit 100)
+  DB-->>App: Match レコード一覧 (timestamp, user_hand, pc_hand, result)
+  App->>History: HTML テーブルを生成して返す
+  App->>ASGI: HTML レスポンス (200 OK)
+  ASGI-->>HTTP: HTTP レスポンス
+  HTTP-->>User: HTML ページを受信
+  HTTP->>Renderer: 履歴テーブルを描画 (日時, あなた, コンピュータ, 結果)
+
+  %% GET /play/{user_hand} の簡易パス（直接 URL で呼び出す場合）
+  Note right of User: あるいは直接ブラウザ/ curl で GET /play/rock を呼ぶ
+  User->>HTTP: GET /play/rock
+  HTTP->>ASGI: HTTP リクエスト
+  ASGI->>App: FastAPI ルータで play_get にルーティング
+  App->>Judge: _judge_and_update("rock")  (直接呼び出し、Validator を経ない)
+  Judge->>Random: random.choice(...)
+  Random-->>Judge: pc_hand
+  Judge->>Stats: stats[result] += 1
+  Judge->>Serializer: 結果オブジェクト生成
+  Serializer-->>App: JSON
+  App->>ASGI: HTTP レスポンス送出
+  ASGI-->>HTTP: レスポンス
+  HTTP-->>User: JSON を受信して表示

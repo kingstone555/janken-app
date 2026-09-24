@@ -155,7 +155,90 @@ def ui():
 			<script>
 				const emoji = { rock: '✊', scissors: '✌️', paper: '✋' };
 
+				let audioCtx = null;
+				function getAudioContext() {
+					if (!audioCtx) {
+						const AudioContext = window.AudioContext || window.webkitAudioContext;
+						if (AudioContext) {
+							audioCtx = new AudioContext();
+						}
+					}
+					if (audioCtx && audioCtx.state === 'suspended') {
+						audioCtx.resume();
+					}
+					return audioCtx;
+				}
+
+				function playSound(result) {
+					const ctx = getAudioContext();
+					if (!ctx) return;
+
+					const now = ctx.currentTime;
+
+					if (result === 'win') {
+						// 勝ち: 明るいチャイム・ファンファーレ (C5, E5, G5, C6)
+						const notes = [523.25, 659.25, 783.99, 1046.50];
+						notes.forEach((freq, idx) => {
+							const osc = ctx.createOscillator();
+							const gain = ctx.createGain();
+							osc.type = 'triangle';
+							osc.frequency.setValueAtTime(freq, now + idx * 0.12);
+
+							gain.gain.setValueAtTime(0, now + idx * 0.12);
+							gain.gain.linearRampToValueAtTime(0.2, now + idx * 0.12 + 0.02);
+							gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.12 + 0.35);
+
+							osc.connect(gain);
+							gain.connect(ctx.destination);
+
+							osc.start(now + idx * 0.12);
+							osc.stop(now + idx * 0.12 + 0.35);
+						});
+					} else if (result === 'lose') {
+						// 負け: 下降音 (G4 -> Eb4 -> C4 -> B3)
+						const notes = [392.00, 311.13, 261.63, 246.94];
+						notes.forEach((freq, idx) => {
+							const osc = ctx.createOscillator();
+							const gain = ctx.createGain();
+							osc.type = 'sawtooth';
+							osc.frequency.setValueAtTime(freq, now + idx * 0.18);
+
+							gain.gain.setValueAtTime(0, now + idx * 0.18);
+							gain.gain.linearRampToValueAtTime(0.12, now + idx * 0.18 + 0.03);
+							gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.18 + 0.32);
+
+							osc.connect(gain);
+							gain.connect(ctx.destination);
+
+							osc.start(now + idx * 0.18);
+							osc.stop(now + idx * 0.18 + 0.32);
+						});
+					} else if (result === 'draw') {
+						// 引き分け: ポロン音 (E4, G4)
+						const notes = [329.63, 392.00];
+						notes.forEach((freq, idx) => {
+							const osc = ctx.createOscillator();
+							const gain = ctx.createGain();
+							osc.type = 'sine';
+							osc.frequency.setValueAtTime(freq, now + idx * 0.15);
+
+							gain.gain.setValueAtTime(0, now + idx * 0.15);
+							gain.gain.linearRampToValueAtTime(0.2, now + idx * 0.15 + 0.02);
+							gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.15 + 0.25);
+
+							osc.connect(gain);
+							gain.connect(ctx.destination);
+
+							osc.start(now + idx * 0.15);
+							osc.stop(now + idx * 0.15 + 0.25);
+						});
+					}
+				}
+
 				async function sendHand(hand){
+					// ユーザー操作時にコンテキストをアクティブにしておく
+					getAudioContext();
+
 					const res = await fetch('/play', {
 						method: 'POST',
 						headers: { 'Content-Type': 'application/json' },
@@ -170,6 +253,10 @@ def ui():
 						<div style="margin-top:8px; font-size:18px;">${msg}</div>
 						<pre style="margin-top:8px;">${JSON.stringify(data.current_stats, null, 2)}</pre>
 					`;
+
+					if (data.result) {
+						playSound(data.result);
+					}
 				}
 
 				// セレクトの変更で即時送信（空の値は送らない）
